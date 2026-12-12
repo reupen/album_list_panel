@@ -8,6 +8,8 @@ namespace {
 
 constexpr GUID by_autoplaylist_client_id{0x148e08f0, 0x4ab7, 0x4914, {0xb5, 0x6e, 0xb0, 0x4c, 0xb1, 0x33, 0x05, 0x64}};
 
+cfg_bool last_is_force_sorted({0x276cb989, 0x1420, 0x498d, {0xb5, 0x0e, 0xc1, 0xec, 0x79, 0x83, 0x68, 0x24}}, false);
+
 bool compare_part(std::string_view text, std::string_view expected)
 {
     if (text.find(alp::branch_marker) == std::string::npos)
@@ -80,6 +82,7 @@ struct ConfigurationState {
     bool is_reverse_sort{};
     std::string filter_query;
     bool is_dirty{};
+    bool is_is_force_sorted_dirty{};
 };
 
 HWND show_configuration_dialog(
@@ -108,6 +111,7 @@ HWND show_configuration_dialog(
                 case IDC_FORCE_SORT:
                     state.is_force_sorted = Button_GetCheck(reinterpret_cast<HWND>(lp)) == BST_CHECKED;
                     state.is_dirty = true;
+                    state.is_is_force_sorted_dirty = true;
                     break;
                 case IDC_REVERSE_SORT:
                     state.is_reverse_sort = Button_GetCheck(reinterpret_cast<HWND>(lp)) == BST_CHECKED;
@@ -126,6 +130,9 @@ HWND show_configuration_dialog(
                     }
                     break;
                 case IDOK:
+                    if (state.is_is_force_sorted_dirty)
+                        last_is_force_sorted = state.is_force_sorted;
+
                     if (state.is_dirty) {
                         state.playlist_index = playlist_index_tracker.m_playlist;
                         on_commit(state);
@@ -617,12 +624,13 @@ void create_autoplaylist(bool is_by_dir, wil::zstring_view view_titleformat,
             std::format_to(std::back_inserter(sort_titleformat), "{}|%path_sort%", view_titleformat.c_str());
     }
 
-    auto client = is_by_dir ? autoplaylist_client::ptr(fb2k::service_new<ByDirAutoplaylistClient>(
-                                  std::move(node_labels_strings), filter, false, std::move(sort_titleformat), false))
-                            : autoplaylist_client::ptr(fb2k::service_new<ByFormatAutoplaylistClient>(view_titleformat,
-                                  std::move(node_labels_strings), filter, false, std::move(sort_titleformat), false));
+    auto client = is_by_dir
+        ? autoplaylist_client::ptr(fb2k::service_new<ByDirAutoplaylistClient>(
+              std::move(node_labels_strings), filter, last_is_force_sorted, std::move(sort_titleformat), false))
+        : autoplaylist_client::ptr(fb2k::service_new<ByFormatAutoplaylistClient>(view_titleformat,
+              std::move(node_labels_strings), filter, last_is_force_sorted, std::move(sort_titleformat), false));
 
-    autoplaylist_api->add_client(std::move(client), playlist_index, 0);
+    autoplaylist_api->add_client(std::move(client), playlist_index, last_is_force_sorted ? autoplaylist_flag_sort : 0);
 
     playlist_api->set_active_playlist(playlist_index);
 }
